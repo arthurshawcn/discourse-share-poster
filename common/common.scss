@@ -36,11 +36,12 @@
   overflow: hidden;
 }
 
-.share-poster-canvas {
+.share-poster-image {
   display: block;
   width: 100%;
   max-width: 390px;
   height: auto;
+  -webkit-touch-callout: default;
   transition: opacity 0.18s ease;
 
   &.is-loading {
@@ -58,6 +59,7 @@
   gap: 0.5rem;
   font-size: var(--font-down-1, 0.875rem);
   color: var(--primary-high, #334155);
+  background: rgba(255, 255, 255, 0.82);
   background: color-mix(in srgb, var(--secondary, #ffffff) 82%, transparent);
   pointer-events: none;
 }
@@ -160,7 +162,7 @@
     animation: none;
   }
 
-  .share-poster-canvas {
+  .share-poster-image {
     transition: none;
   }
 }

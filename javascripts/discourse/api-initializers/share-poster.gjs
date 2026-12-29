@@ -19,6 +19,7 @@ const QR_QUIET_MODULES = 4;
 const FOOTER_GAP = 32;
 const FOOTER_TEXT_WIDTH = CONTENT_WIDTH - QR_BOX_SIZE - FOOTER_GAP;
 const CACHE_SAFETY_MS = 60 * 1000;
+const HANGING_PUNCT_TOLERANCE = 24;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "PingFang SC", "PingFang HK", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif';
@@ -203,6 +204,20 @@ async function resolveShareUrl(post, currentUser, siteSettings) {
   };
 }
 
+function normalizeDocText(root) {
+  const clone = root.cloneNode(true);
+  clone.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
+  clone
+    .querySelectorAll("p, li, blockquote, h1, h2, h3, h4, h5, h6, pre")
+    .forEach((block) => {
+      block.append(" ");
+    });
+  return (clone.textContent || "")
+    .replace(/\u00a0/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function extractPlainExcerpt(cookedHtml, maxLength) {
   const limit = Math.max(40, parseInt(maxLength, 10) || 240);
   if (!cookedHtml) {
@@ -223,17 +238,24 @@ function extractPlainExcerpt(cookedHtml, maxLength) {
       .querySelectorAll(noisySelectors.join(","))
       .forEach((node) => node.remove());
 
-    doc.querySelectorAll("br").forEach((br) => br.replaceWith(" "));
-    doc
-      .querySelectorAll("p, li, blockquote, h1, h2, h3, h4, h5, h6, pre")
-      .forEach((block) => {
-        block.append(" ");
-      });
+    // Preserve Unicode emoji glyphs while discarding :shortcode: fallback alt text
+    doc.querySelectorAll("img.emoji").forEach((img) => {
+      const alt = (img.getAttribute("alt") || "").trim();
+      if (alt && !/^:[^:\s]+:$/.test(alt)) {
+        img.replaceWith(alt);
+      } else {
+        img.remove();
+      }
+    });
 
-    const normalized = (doc.body?.textContent || "")
-      .replace(/\u00a0/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
+    // Prefer stripping quoted replies; fall back to quote body (without .quote .title) if empty
+    const bodyWithoutQuotes = doc.body.cloneNode(true);
+    bodyWithoutQuotes
+      .querySelectorAll("aside.quote")
+      .forEach((node) => node.remove());
+
+    const normalized =
+      normalizeDocText(bodyWithoutQuotes) || normalizeDocText(doc.body);
 
     if (!normalized) {
       return "点击或扫码查看完整图文内容";
@@ -305,10 +327,23 @@ function wrapMixedText(ctx, text, maxWidth, maxLines = Infinity) {
       continue;
     }
 
-    // Handle CJK/Latin closing punctuation prohibition: keep with previous line if barely overflowing
+    // Handle CJK/Latin closing punctuation prohibition with a capped hanging tolerance
     if (NO_LINE_START.has(token) && current) {
-      current = candidate;
-      continue;
+      if (ctx.measureText(candidate).width <= maxWidth + HANGING_PUNCT_TOLERANCE) {
+        current = candidate;
+        continue;
+      }
+      const chars = Array.from(current);
+      if (chars.length > 1) {
+        const head = chars.slice(0, -1).join("");
+        const carry = chars[chars.length - 1];
+        if (!pushLine(head)) {
+          current = "";
+          break;
+        }
+        current = carry + token;
+        continue;
+      }
     }
 
     // Break an oversized single word (e.g., long URL/identifier) character by character
@@ -401,8 +436,22 @@ function renderPosterCanvas(canvas, payload) {
   const lineHeightFooterSub = 30;
   const lineHeightInviter = 30;
 
+  ctx.font = fontSite;
+  const siteLine = wrapMixedText(ctx, siteName, CONTENT_WIDTH, 1)[0] || "";
+
   ctx.font = fontTitle;
   const titleLines = wrapMixedText(ctx, title, CONTENT_WIDTH, 3);
+
+  const metaParts = [author];
+  if (dateText) {
+    metaParts.push(dateText);
+  }
+  if (postNumber && postNumber > 1) {
+    metaParts.push(`#${postNumber}`);
+  }
+  ctx.font = fontMeta;
+  const metaLine =
+    wrapMixedText(ctx, metaParts.join(" · "), CONTENT_WIDTH, 1)[0] || "";
 
   ctx.font = fontBody;
   const bodyLines = wrapMixedText(ctx, excerpt, CONTENT_WIDTH, 14);
@@ -462,7 +511,7 @@ function renderPosterCanvas(canvas, payload) {
   // Site name header
   ctx.font = fontSite;
   ctx.fillStyle = accentColor;
-  ctx.fillText(siteName, PADDING_X, siteY, CONTENT_WIDTH);
+  ctx.fillText(siteLine, PADDING_X, siteY);
 
   // Title
   ctx.font = fontTitle;
@@ -474,14 +523,7 @@ function renderPosterCanvas(canvas, payload) {
   // Meta row (author + date + optional floor number)
   ctx.font = fontMeta;
   ctx.fillStyle = "#64748b";
-  const metaParts = [author];
-  if (dateText) {
-    metaParts.push(dateText);
-  }
-  if (postNumber && postNumber > 1) {
-    metaParts.push(`#${postNumber}`);
-  }
-  ctx.fillText(metaParts.join(" · "), PADDING_X, metaY, CONTENT_WIDTH);
+  ctx.fillText(metaLine, PADDING_X, metaY);
 
   // Body excerpt
   ctx.font = fontBody;
@@ -549,7 +591,7 @@ function renderPosterCanvas(canvas, payload) {
   const boxPx = QR_BOX_SIZE * POSTER_DPR;
   const boxOriginXPx = Math.round(qrX * POSTER_DPR);
   const boxOriginYPx = Math.round(qrY * POSTER_DPR);
-  const cellPx = Math.floor(boxPx / totalModules);
+  const cellPx = Math.max(1, Math.floor(boxPx / totalModules));
   const drawSizePx = totalModules * cellPx;
   const offsetXPx = boxOriginXPx + Math.floor((boxPx - drawSizePx) / 2);
   const offsetYPx = boxOriginYPx + Math.floor((boxPx - drawSizePx) / 2);
@@ -599,11 +641,12 @@ class SharePosterModal extends Component {
 
   @tracked isLoading = true;
   @tracked isPersonalInvite = false;
+  @tracked previewUrl = "";
   @tracked copied = false;
   @tracked feedbackMessage = "";
   @tracked feedbackIsError = false;
 
-  #canvas = null;
+  #posterBlob = null;
   #copiedTimer = null;
 
   willDestroy() {
@@ -611,6 +654,15 @@ class SharePosterModal extends Component {
     if (this.#copiedTimer) {
       clearTimeout(this.#copiedTimer);
       this.#copiedTimer = null;
+    }
+    this.#revokePreviewUrl();
+    this.#posterBlob = null;
+  }
+
+  #revokePreviewUrl() {
+    if (this.previewUrl) {
+      URL.revokeObjectURL(this.previewUrl);
+      this.previewUrl = "";
     }
   }
 
@@ -628,24 +680,20 @@ class SharePosterModal extends Component {
       : "share-poster-badge is-fallback";
   }
 
-  get canExport() {
-    return !this.isLoading && Boolean(this.#canvas);
+  get isExportDisabled() {
+    return this.isLoading || !this.previewUrl;
   }
 
-  setupCanvas = modifier((canvas) => {
-    this.#canvas = canvas;
-    this.#generatePoster(canvas);
-    return () => {
-      if (this.#canvas === canvas) {
-        this.#canvas = null;
-      }
-    };
+  setupPreview = modifier(() => {
+    this.#generatePoster();
   });
 
-  async #generatePoster(canvas) {
+  async #generatePoster() {
     this.isLoading = true;
     this.feedbackMessage = "";
     this.feedbackIsError = false;
+    this.#posterBlob = null;
+    this.#revokePreviewUrl();
 
     const post = this.post;
     if (!post) {
@@ -662,7 +710,7 @@ class SharePosterModal extends Component {
         this.siteSettings
       );
 
-      if (this.isDestroyed || this.isDestroying || this.#canvas !== canvas) {
+      if (this.isDestroyed || this.isDestroying) {
         return;
       }
 
@@ -693,6 +741,7 @@ class SharePosterModal extends Component {
         "#1a2b4c"
       );
 
+      const canvas = document.createElement("canvas");
       renderPosterCanvas(canvas, {
         siteName,
         title,
@@ -707,11 +756,21 @@ class SharePosterModal extends Component {
         accentColor,
       });
 
+      const blob = await canvasToPngBlob(canvas);
+      if (this.isDestroyed || this.isDestroying) {
+        return;
+      }
+
+      this.#revokePreviewUrl();
+      this.#posterBlob = blob;
+      this.previewUrl = URL.createObjectURL(blob);
       this.isPersonalInvite = isPersonalInvite;
     } catch {
       if (this.isDestroyed || this.isDestroying) {
         return;
       }
+      this.#posterBlob = null;
+      this.#revokePreviewUrl();
       this.feedbackMessage = "海报生成失败，请稍后再试。";
       this.feedbackIsError = true;
     } finally {
@@ -722,14 +781,13 @@ class SharePosterModal extends Component {
   }
 
   @action
-  async downloadPoster() {
-    if (!this.#canvas || !this.post) {
+  downloadPoster() {
+    if (!this.#posterBlob || !this.post) {
       return;
     }
 
     try {
-      const blob = await canvasToPngBlob(this.#canvas);
-      const objectUrl = URL.createObjectURL(blob);
+      const objectUrl = URL.createObjectURL(this.#posterBlob);
       const link = document.createElement("a");
       link.href = objectUrl;
       link.download = `post-${this.post.topic_id}-${this.post.post_number || 1}.png`;
@@ -747,7 +805,7 @@ class SharePosterModal extends Component {
 
   @action
   async copyPoster() {
-    if (!this.#canvas) {
+    if (!this.#posterBlob) {
       return;
     }
 
@@ -763,9 +821,10 @@ class SharePosterModal extends Component {
     }
 
     try {
-      const blob = await canvasToPngBlob(this.#canvas);
+      // Invoke clipboard.write synchronously within the click gesture so Safari/iOS WebKit
+      // preserves transient user activation.
       await navigator.clipboard.write([
-        new window.ClipboardItem({ "image/png": blob }),
+        new window.ClipboardItem({ "image/png": this.#posterBlob }),
       ]);
       this.copied = true;
       this.feedbackMessage = "";
@@ -793,12 +852,14 @@ class SharePosterModal extends Component {
       @title="分享海报"
     >
       <:body>
-        <div class="share-poster-preview">
-          <canvas
-            class="share-poster-canvas {{if this.isLoading 'is-loading'}}"
-            aria-label="分享海报预览"
-            {{this.setupCanvas}}
-          ></canvas>
+        <div class="share-poster-preview" {{this.setupPreview}}>
+          {{#if this.previewUrl}}
+            <img
+              class="share-poster-image {{if this.isLoading 'is-loading'}}"
+              src={{this.previewUrl}}
+              alt="分享海报预览"
+            />
+          {{/if}}
           {{#if this.isLoading}}
             <div class="share-poster-loading" role="status" aria-live="polite">
               <span class="share-poster-spinner"></span>
@@ -808,10 +869,12 @@ class SharePosterModal extends Component {
         </div>
 
         {{#unless this.isLoading}}
-          <div class="share-poster-status">
-            <span class={{this.badgeClass}}>{{this.badgeLabel}}</span>
-            <span>点击「下载 PNG」或长按保存分享</span>
-          </div>
+          {{#if this.previewUrl}}
+            <div class="share-poster-status">
+              <span class={{this.badgeClass}}>{{this.badgeLabel}}</span>
+              <span>点击「下载 PNG」或长按保存分享</span>
+            </div>
+          {{/if}}
         {{/unless}}
 
         {{#if this.feedbackMessage}}
@@ -830,14 +893,14 @@ class SharePosterModal extends Component {
           <DButton
             class="btn-default"
             @action={{this.copyPoster}}
-            @disabled={{this.isLoading}}
+            @disabled={{this.isExportDisabled}}
             @icon={{if this.copied "check" "copy"}}
             @translatedLabel={{if this.copied "已复制" "复制图片"}}
           />
           <DButton
             class="btn-primary"
             @action={{this.downloadPoster}}
-            @disabled={{this.isLoading}}
+            @disabled={{this.isExportDisabled}}
             @icon="download"
             @translatedLabel="下载 PNG"
           />

@@ -320,7 +320,9 @@ class QRPolynomial {
   multiply(e) {
     const num = new Array(this.getLength() + e.getLength() - 1).fill(0);
     for (let i = 0; i < this.getLength(); i++) {
+      if (this.get(i) === 0) continue;
       for (let j = 0; j < e.getLength(); j++) {
+        if (e.get(j) === 0) continue;
         num[i + j] ^= gexp(glog(this.get(i)) + glog(e.get(j)));
       }
     }
@@ -328,12 +330,13 @@ class QRPolynomial {
   }
 
   mod(e) {
-    if (this.getLength() - e.getLength() < 0) {
+    if (this.getLength() === 0 || this.getLength() - e.getLength() < 0) {
       return this;
     }
     const ratio = glog(this.get(0)) - glog(e.get(0));
     const num = this.num.slice();
     for (let i = 0; i < e.getLength(); i++) {
+      if (e.get(i) === 0) continue;
       num[i] ^= gexp(glog(e.get(i)) + ratio);
     }
     return new QRPolynomial(num, 0).mod(e);
