@@ -1,0 +1,166 @@
+// Share Poster Card — Discourse Theme Component Styles
+
+.post-action-menu__share-poster {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+
+.share-poster-modal {
+  .d-modal__container {
+    width: min(92vw, 480px);
+    max-width: 480px;
+  }
+
+  .d-modal__body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.25rem;
+    background: var(--primary-very-low, #f6f8fa);
+  }
+}
+
+.share-poster-preview {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 240px;
+  border-radius: 8px;
+  background: var(--secondary, #ffffff);
+  border: 1px solid var(--primary-low, #e2e8f0);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+}
+
+.share-poster-canvas {
+  display: block;
+  width: 100%;
+  max-width: 390px;
+  height: auto;
+  transition: opacity 0.18s ease;
+
+  &.is-loading {
+    opacity: 0.25;
+  }
+}
+
+.share-poster-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--font-down-1, 0.875rem);
+  color: var(--primary-high, #334155);
+  background: color-mix(in srgb, var(--secondary, #ffffff) 82%, transparent);
+  pointer-events: none;
+}
+
+.share-poster-spinner {
+  width: 24px;
+  height: 24px;
+  border: 2.5px solid var(--primary-low, #cbd5e1);
+  border-top-color: var(--tertiary, #1a2b4c);
+  border-radius: 50%;
+  animation: share-poster-spin 0.7s linear infinite;
+}
+
+@keyframes share-poster-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.share-poster-status {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: var(--font-down-1, 0.8125rem);
+  color: var(--primary-medium, #64748b);
+}
+
+.share-poster-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: nowrap;
+
+  &.is-personal {
+    color: var(--success, #146b4e);
+    background: var(--success-low, #e5f3ed);
+  }
+
+  &.is-fallback {
+    color: var(--primary-high, #334155);
+    background: var(--primary-low, #e2e8f0);
+  }
+}
+
+.share-poster-feedback {
+  width: 100%;
+  margin: 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 6px;
+  font-size: var(--font-down-1, 0.8125rem);
+  line-height: 1.45;
+  color: var(--primary-high, #334155);
+  background: var(--primary-low, #e2e8f0);
+
+  &.is-error {
+    color: var(--danger, #932b1d);
+    background: var(--danger-low, #fcece9);
+  }
+}
+
+.share-poster-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  width: 100%;
+
+  .btn {
+    min-height: 38px;
+  }
+}
+
+@media (max-width: 520px) {
+  .share-poster-modal {
+    .d-modal__container {
+      width: 96vw;
+    }
+
+    .d-modal__body {
+      padding: 0.75rem;
+    }
+  }
+
+  .share-poster-modal__footer {
+    .btn {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-poster-spinner {
+    animation: none;
+  }
+
+  .share-poster-canvas {
+    transition: none;
+  }
+}

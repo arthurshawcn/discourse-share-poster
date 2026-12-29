@@ -1,0 +1,20 @@
+{
+  "name": "Share Poster Card",
+  "component": true,
+  "about_url": "https://github.com/arthurshawcn/discourse-share-poster",
+  "license_url": "https://github.com/arthurshawcn/discourse-share-poster/blob/main/LICENSE",
+  "authors": "Arthur Shaw",
+  "theme_version": "1.0.0",
+  "minimum_discourse_version": "3.4.0",
+  "maximum_discourse_version": null,
+  "assets": {},
+  "modifiers": {
+    "svg_icons": [
+      "image",
+      "download",
+      "copy",
+      "check",
+      "xmark"
+    ]
+  }
+}

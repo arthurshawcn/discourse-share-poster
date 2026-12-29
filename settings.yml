@@ -1,0 +1,61 @@
+fallback_invite_url:
+  default: ""
+  type: string
+  description:
+    en: "Fallback universal invite URL when the current user cannot create dynamic invites or the API fails (e.g., https://domain.com/invites/xxxx). Leave empty to fall back to the post permalink."
+    zh_CN: "当当前用户无权限创建动态邀请链接，或接口失败时的兜底通用邀请链接（如 https://domain.com/invites/xxxx）。留空则降级为原帖直达链接。"
+
+invite_max_uses:
+  default: 15
+  type: integer
+  min: 1
+  max: 1000
+  description:
+    en: "Maximum redemption count for each dynamically created personal invite link."
+    zh_CN: "动态创建的专属邀请链接最大使用次数（防滥发）。"
+
+invite_expire_days:
+  default: 30
+  type: integer
+  min: 1
+  max: 365
+  description:
+    en: "Expiration period (in days) for dynamically created invite links."
+    zh_CN: "动态创建的专属邀请链接有效天数。"
+
+footer_tip_text:
+  default: "长按扫码 · 受邀加入完整讨论"
+  type: string
+  description:
+    en: "Primary call-to-action copy at the bottom left of the poster."
+    zh_CN: "海报底部主引导文案。"
+
+footer_sub_text:
+  default: "填写邮箱即可注册（未收到请查垃圾箱）"
+  type: string
+  description:
+    en: "Secondary helper copy at the bottom left of the poster."
+    zh_CN: "海报底部副提示文案。"
+
+show_inviter_watermark:
+  default: true
+  type: bool
+  description:
+    en: "Show 'Invited by @username' watermark when using a personal invite link."
+    zh_CN: "若使用的是专属邀请链接，是否在海报底部显示「由 @用户名 邀请加入」。"
+
+brand_accent_color:
+  default: "#1a2b4c"
+  type: string
+  description:
+    en: "Hex accent color used for the top bar and header accents on the poster."
+    zh_CN: "海报顶部装饰条与标题强调色（十六进制色值，如 #1a2b4c）。"
+
+max_excerpt_length:
+  default: 240
+  type: integer
+  min: 40
+  max: 1000
+  description:
+    en: "Maximum number of characters extracted from the post body for the poster excerpt."
+    zh_CN: "海报正文摘要截取的最大字符数。"
