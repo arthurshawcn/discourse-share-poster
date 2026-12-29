@@ -2,7 +2,6 @@ import Component from "@glimmer/component";
 import { tracked } from "@glimmer/tracking";
 import { action } from "@ember/object";
 import { service } from "@ember/service";
-import { modifier } from "ember-modifier";
 import DButton from "discourse/components/d-button";
 import DModal from "discourse/components/d-modal";
 import { ajax } from "discourse/lib/ajax";
@@ -19,6 +18,7 @@ const QR_QUIET_MODULES = 4;
 const FOOTER_GAP = 32;
 const FOOTER_TEXT_WIDTH = CONTENT_WIDTH - QR_BOX_SIZE - FOOTER_GAP;
 const CACHE_SAFETY_MS = 60 * 1000;
+const REQUEST_TIMEOUT_MS = 6000;
 const HANGING_PUNCT_TOLERANCE = 24;
 const WECHAT_SVG_SYMBOL_ID = "fab-weixin";
 const WECHAT_SVG_PATH =
@@ -87,6 +87,16 @@ function sanitizeHexColor(value, fallback = "#1a2b4c") {
     return candidate;
   }
   return fallback;
+}
+
+function withTimeout(promise, ms = REQUEST_TIMEOUT_MS) {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Request timed out")), ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    clearTimeout(timer);
+  });
 }
 
 function isHttpUrl(value) {
@@ -189,15 +199,17 @@ async function resolveShareUrl(post, currentUser, siteSettings) {
   };
 
   try {
-    const res = await ajax("/invites.json", {
-      type: "POST",
-      data: {
-        topic_id: post.topic_id,
-        max_redemptions_allowed: effectiveMaxUses,
-        expires_at: expiresAt,
-        skip_email: true,
-      },
-    });
+    const res = await withTimeout(
+      ajax("/invites.json", {
+        type: "POST",
+        data: {
+          topic_id: post.topic_id,
+          max_redemptions_allowed: effectiveMaxUses,
+          expires_at: expiresAt,
+          skip_email: true,
+        },
+      })
+    );
     const url = extractInviteUrl(res);
     if (url) {
       writeInviteCache(cacheKey, url, res?.expires_at || expiresAt);
@@ -208,13 +220,15 @@ async function resolveShareUrl(post, currentUser, siteSettings) {
     // retry once with minimal payload so topic binding still succeeds.
     if (err?.jqXHR?.status === 422) {
       try {
-        const fallbackRes = await ajax("/invites.json", {
-          type: "POST",
-          data: {
-            topic_id: post.topic_id,
-            skip_email: true,
-          },
-        });
+        const fallbackRes = await withTimeout(
+          ajax("/invites.json", {
+            type: "POST",
+            data: {
+              topic_id: post.topic_id,
+              skip_email: true,
+            },
+          })
+        );
         const url = extractInviteUrl(fallbackRes);
         if (url) {
           const safeExpiry =
@@ -679,7 +693,18 @@ class SharePosterModal extends Component {
 
   #posterBlob = null;
   #resolvedPost = null;
+  #objectUrl = "";
+  #hasStarted = false;
   #copiedTimer = null;
+
+  constructor(owner, args) {
+    super(owner, args);
+    queueMicrotask(() => {
+      if (!this.isDestroyed && !this.isDestroying) {
+        this.#generatePoster();
+      }
+    });
+  }
 
   willDestroy() {
     super.willDestroy(...arguments);
@@ -693,9 +718,9 @@ class SharePosterModal extends Component {
   }
 
   #revokePreviewUrl() {
-    if (this.previewUrl) {
-      URL.revokeObjectURL(this.previewUrl);
-      this.previewUrl = "";
+    if (this.#objectUrl) {
+      URL.revokeObjectURL(this.#objectUrl);
+      this.#objectUrl = "";
     }
   }
 
@@ -718,7 +743,7 @@ class SharePosterModal extends Component {
     }
 
     if (topic?.id) {
-      const data = await ajax(`/t/${topic.id}/1.json`);
+      const data = await withTimeout(ajax(`/t/${topic.id}/1.json`));
       const firstPost = data?.post_stream?.posts?.[0];
       if (firstPost) {
         return {
@@ -747,17 +772,19 @@ class SharePosterModal extends Component {
     return this.isLoading || !this.previewUrl;
   }
 
-  setupPreview = modifier(() => {
-    this.#generatePoster();
-  });
-
   async #generatePoster() {
+    if (this.#hasStarted) {
+      return;
+    }
+    this.#hasStarted = true;
+
     this.isLoading = true;
     this.feedbackMessage = "";
     this.feedbackIsError = false;
     this.#posterBlob = null;
     this.#resolvedPost = null;
     this.#revokePreviewUrl();
+    this.previewUrl = "";
 
     try {
       const post = await this.#resolveTargetPost();
@@ -832,7 +859,8 @@ class SharePosterModal extends Component {
 
       this.#revokePreviewUrl();
       this.#posterBlob = blob;
-      this.previewUrl = URL.createObjectURL(blob);
+      this.#objectUrl = URL.createObjectURL(blob);
+      this.previewUrl = this.#objectUrl;
       this.isPersonalInvite = isPersonalInvite;
     } catch {
       if (this.isDestroyed || this.isDestroying) {
@@ -840,6 +868,7 @@ class SharePosterModal extends Component {
       }
       this.#posterBlob = null;
       this.#revokePreviewUrl();
+      this.previewUrl = "";
       this.feedbackMessage = "海报生成失败，请稍后再试。";
       this.feedbackIsError = true;
     } finally {
@@ -921,7 +950,7 @@ class SharePosterModal extends Component {
       @title={{this.modalTitle}}
     >
       <:body>
-        <div class="share-poster-preview" {{this.setupPreview}}>
+        <div class="share-poster-preview">
           {{#if this.previewUrl}}
             <img
               class="share-poster-image {{if this.isLoading 'is-loading'}}"
