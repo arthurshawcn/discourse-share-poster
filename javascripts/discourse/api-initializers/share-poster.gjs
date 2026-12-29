@@ -20,6 +20,37 @@ const FOOTER_GAP = 32;
 const FOOTER_TEXT_WIDTH = CONTENT_WIDTH - QR_BOX_SIZE - FOOTER_GAP;
 const CACHE_SAFETY_MS = 60 * 1000;
 const HANGING_PUNCT_TOLERANCE = 24;
+const WECHAT_SVG_SYMBOL_ID = "fab-weixin";
+const WECHAT_SVG_PATH =
+  "M385.2 167.6c6.4 0 12.6.3 18.8 1.1C387.4 90.3 303.3 32 207.7 32 100.5 32 13 104.8 13 197.4c0 53.4 29.3 97.5 77.9 131.6l-19.3 58.6 68-34.1c24.4 4.8 43.8 9.7 68.2 9.7 6.2 0 12.1-.3 18.3-.8-4-12.9-6.2-26.6-6.2-40.8-.1-84.9 72.9-154 165.3-154zm-104.5-52.9c14.5 0 24.2 9.7 24.2 24.4 0 14.5-9.7 24.2-24.2 24.2-14.8 0-29.3-9.7-29.3-24.2.1-14.7 14.6-24.4 29.3-24.4zm-136.4 48.6c-14.5 0-29.3-9.7-29.3-24.2 0-14.8 14.8-24.4 29.3-24.4 14.8 0 24.4 9.7 24.4 24.4 0 14.6-9.6 24.2-24.4 24.2zM563 319.4c0-77.9-77.9-141.3-165.4-141.3-92.7 0-165.4 63.4-165.4 141.3S305 460.7 397.6 460.7c19.3 0 38.9-5.1 58.6-9.9l53.4 29.3-14.8-48.6C534 402.1 563 363.2 563 319.4zm-219.1-24.5c-9.7 0-19.3-9.7-19.3-19.6 0-9.7 9.7-19.3 19.3-19.3 14.8 0 24.4 9.7 24.4 19.3 0 10-9.7 19.6-24.4 19.6zm107.1 0c-9.7 0-19.3-9.7-19.3-19.6 0-9.7 9.7-19.3 19.3-19.3 14.5 0 24.4 9.7 24.4 19.3.1 10-9.9 19.6-24.4 19.6z";
+
+function getActionButtonLabel() {
+  return String(settings.action_button_text || "").trim() || "分享到微信";
+}
+
+function ensureWechatSvgSymbol() {
+  if (typeof document === "undefined" || !document.body) {
+    return;
+  }
+  if (document.getElementById(WECHAT_SVG_SYMBOL_ID)) {
+    return;
+  }
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute(
+    "style",
+    "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;"
+  );
+  const symbol = document.createElementNS(svgNS, "symbol");
+  symbol.setAttribute("id", WECHAT_SVG_SYMBOL_ID);
+  symbol.setAttribute("viewBox", "0 0 576 512");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("d", WECHAT_SVG_PATH);
+  symbol.appendChild(path);
+  svg.appendChild(symbol);
+  document.body.appendChild(svg);
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FONT_FAMILY =
   '-apple-system, BlinkMacSystemFont, "PingFang SC", "PingFang HK", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif';
@@ -647,6 +678,7 @@ class SharePosterModal extends Component {
   @tracked feedbackIsError = false;
 
   #posterBlob = null;
+  #resolvedPost = null;
   #copiedTimer = null;
 
   willDestroy() {
@@ -657,6 +689,7 @@ class SharePosterModal extends Component {
     }
     this.#revokePreviewUrl();
     this.#posterBlob = null;
+    this.#resolvedPost = null;
   }
 
   #revokePreviewUrl() {
@@ -666,8 +699,38 @@ class SharePosterModal extends Component {
     }
   }
 
+  get modalTitle() {
+    return getActionButtonLabel();
+  }
+
   get post() {
-    return this.args.model?.post;
+    return this.#resolvedPost || this.args.model?.post;
+  }
+
+  async #resolveTargetPost() {
+    const rawPost = this.args.model?.post;
+    const topic = this.args.model?.topic || rawPost?.topic;
+
+    if (rawPost?.cooked && (rawPost.topic_id || topic?.id)) {
+      return rawPost.topic
+        ? rawPost
+        : { ...rawPost, topic_id: rawPost.topic_id || topic.id, topic };
+    }
+
+    if (topic?.id) {
+      const data = await ajax(`/t/${topic.id}/1.json`);
+      const firstPost = data?.post_stream?.posts?.[0];
+      if (firstPost) {
+        return {
+          ...firstPost,
+          topic_id: topic.id,
+          post_number: firstPost.post_number || 1,
+          topic,
+        };
+      }
+    }
+
+    return rawPost || null;
   }
 
   get badgeLabel() {
@@ -693,17 +756,23 @@ class SharePosterModal extends Component {
     this.feedbackMessage = "";
     this.feedbackIsError = false;
     this.#posterBlob = null;
+    this.#resolvedPost = null;
     this.#revokePreviewUrl();
 
-    const post = this.post;
-    if (!post) {
-      this.isLoading = false;
-      this.feedbackMessage = "未获取到帖子数据，请刷新后重试。";
-      this.feedbackIsError = true;
-      return;
-    }
-
     try {
+      const post = await this.#resolveTargetPost();
+      if (this.isDestroyed || this.isDestroying) {
+        return;
+      }
+
+      if (!post || !post.topic_id) {
+        this.feedbackMessage = "未获取到帖子数据，请刷新后重试。";
+        this.feedbackIsError = true;
+        return;
+      }
+
+      this.#resolvedPost = post;
+
       const { url, isPersonalInvite } = await resolveShareUrl(
         post,
         this.currentUser,
@@ -849,7 +918,7 @@ class SharePosterModal extends Component {
     <DModal
       class="share-poster-modal"
       @closeModal={{@closeModal}}
-      @title="分享海报"
+      @title={{this.modalTitle}}
     >
       <:body>
         <div class="share-poster-preview" {{this.setupPreview}}>
@@ -872,7 +941,7 @@ class SharePosterModal extends Component {
           {{#if this.previewUrl}}
             <div class="share-poster-status">
               <span class={{this.badgeClass}}>{{this.badgeLabel}}</span>
-              <span>点击「下载 PNG」或长按保存分享</span>
+              <span>可点「复制图片」粘贴到微信，或下载 / 长按保存</span>
             </div>
           {{/if}}
         {{/unless}}
@@ -913,11 +982,17 @@ class SharePosterModal extends Component {
 class SharePosterButton extends Component {
   @service modal;
 
+  get buttonLabel() {
+    return getActionButtonLabel();
+  }
+
   @action
   openModal() {
+    ensureWechatSvgSymbol();
     this.modal.show(SharePosterModal, {
       model: {
         post: this.args.post,
+        topic: this.args.post?.topic,
       },
     });
   }
@@ -927,18 +1002,35 @@ class SharePosterButton extends Component {
       class="post-action-menu__share-poster share-poster-btn"
       ...attributes
       @action={{this.openModal}}
-      @icon="image"
-      @translatedAriaLabel="生成分享海报"
-      @translatedLabel={{if @showLabel "海报"}}
-      @translatedTitle="生成分享海报"
+      @icon="fab-weixin"
+      @translatedAriaLabel={{this.buttonLabel}}
+      @translatedLabel={{if @showLabel this.buttonLabel}}
+      @translatedTitle={{this.buttonLabel}}
     />
   </template>
 }
 
 export default apiInitializer("1.34.0", (api) => {
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", ensureWechatSvgSymbol, {
+        once: true,
+      });
+    } else {
+      ensureWechatSvgSymbol();
+    }
+  }
+
   api.registerValueTransformer(
     "post-menu-buttons",
-    ({ value: dag, context: { post, buttonKeys } }) => {
+    ({
+      value: dag,
+      context: { post, buttonKeys, buttonLabels, collapsedButtons },
+    }) => {
+      if (settings.show_in_post_menu === false) {
+        return dag;
+      }
+
       if (!post || !post.topic_id) {
         return dag;
       }
@@ -964,7 +1056,58 @@ export default apiInitializer("1.34.0", (api) => {
       }
 
       dag.add("share-poster", SharePosterButton, position);
+      buttonLabels?.show("share-poster");
+      collapsedButtons?.show("share-poster");
       return dag;
     }
   );
+
+  if (typeof api.registerTopicFooterButton === "function") {
+    api.registerTopicFooterButton({
+      id: "share-poster-wechat",
+      icon: "fab-weixin",
+      priority: 950,
+      classNames: ["share-poster-topic-btn"],
+      dependentKeys: [
+        "topic.id",
+        "topic.isPrivateMessage",
+        "topic.archetype",
+      ],
+      translatedLabel() {
+        return getActionButtonLabel();
+      },
+      translatedTitle() {
+        return getActionButtonLabel();
+      },
+      translatedAriaLabel() {
+        return getActionButtonLabel();
+      },
+      displayed() {
+        const topic = this?.topic || this?.args?.topic;
+        return Boolean(
+          settings.show_in_topic_footer !== false &&
+            topic?.id &&
+            !topic.isPrivateMessage &&
+            topic.archetype !== "private_message"
+        );
+      },
+      action() {
+        ensureWechatSvgSymbol();
+        const topic = this?.topic || this?.args?.topic;
+        if (!topic?.id) {
+          return;
+        }
+        const posts = topic.postStream?.posts || [];
+        const firstPost =
+          posts.find((p) => p.post_number === 1) || posts[0] || null;
+        const modal = api.container.lookup("service:modal");
+        modal?.show(SharePosterModal, {
+          model: {
+            post: firstPost,
+            topic,
+          },
+        });
+      },
+    });
+  }
 });

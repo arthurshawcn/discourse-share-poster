@@ -1,3 +1,24 @@
+action_button_text:
+  default: "分享到微信"
+  type: string
+  description:
+    en: "Label displayed on the share action button in the post menu and topic footer."
+    zh_CN: "帖子操作栏与话题底部显示的分享动作按钮文案。"
+
+show_in_topic_footer:
+  default: true
+  type: bool
+  description:
+    en: "Show the 'Share to WeChat' action button beside the native Share button at the bottom of topics."
+    zh_CN: "是否在话题最底部的『分享』大按钮旁显示『分享到微信』动作按钮。"
+
+show_in_post_menu:
+  default: true
+  type: bool
+  description:
+    en: "Show the 'Share to WeChat' icon + text action button in each post's bottom action bar."
+    zh_CN: "是否在每一楼帖子右下角操作栏显示『分享到微信』图文动作按钮。"
+
 fallback_invite_url:
   default: ""
   type: string

@@ -17,14 +17,18 @@
   - 有邀请权限用户自动调用 `POST /invites.json` 绑定 `topic_id` 创建专属邀请链接，并按 `share_invite_${userId}_${topicId}` 缓存在 `localStorage` 中避免重复生成。
   - 接口 403 / 异常 / 无权限 / 匿名访客静默降级到 `fallback_invite_url` 或原帖直达链接，永不报错卡死。
 - **扫码友好设计**：二维码使用容错级别 `M`，整数物理像素对齐绘制，四周保留至少 `4` 个模块宽度的纯白静区（Quiet Zone），在微信内缩略图下仍可秒扫。
-- **一键导出**：弹窗预览支持 **下载 PNG**（`post-${topic_id}-${post_number}.png`）与 **复制图片**（`ClipboardItem`）。
+- **双入口显式动作按钮（「分享到微信」）**：
+  - **话题底部主动作栏**：通过 `api.registerTopicFooterButton` 在原生 `[分享]` 大按钮旁注入微信绿色图标 `[分享到微信]` 按钮，默认生成 1 楼主帖海报（长帖未加载 1 楼时自动请求 `/t/:id/1.json`）。
+  - **每楼帖子操作栏**：通过 `api.registerValueTransformer("post-menu-buttons", ...)` 与 `buttonLabels.show()` 显示带文字的 `[分享到微信]` 按钮，支持按楼层独立生成分享海报。
+  - **内置微信图标兜底**：自动检测并注入 `#fab-weixin` SVG `<symbol>`，无需重建站点图标缓存即可立即正常显示。
+- **一键导出**：弹窗预览使用 `<img>` 渲染（原生支持微信 / iOS 长按保存与转发），提供 **复制图片**（`ClipboardItem`，桌面微信直接 `Ctrl+V` 粘贴）与 **下载 PNG**（`post-${topic_id}-${post_number}.png`）。
 
 ---
 
 ## 工作原理
 
 ```text
-点击帖子底部「生成海报」按钮
+点击话题底部「分享到微信」或帖子右下角「分享到微信」按钮
   │
   ▼
 检查 currentUser && (admin || staff || can_invite_to_forum)
@@ -78,6 +82,9 @@ discourse-share-poster/
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | :--- | :--- | :--- | :--- |
+| `action_button_text` | `string` | `"分享到微信"` | 帖子操作栏与话题底部显示的分享动作按钮文案。 |
+| `show_in_topic_footer` | `bool` | `true` | 是否在话题最底部的『分享』大按钮旁显示『分享到微信』动作按钮。 |
+| `show_in_post_menu` | `bool` | `true` | 是否在每一楼帖子右下角操作栏显示『分享到微信』图文动作按钮。 |
 | `fallback_invite_url` | `string` | `""` | 无权限创建动态邀请或接口失败时的兜底通用邀请链接（如 `https://domain.com/invites/xxxx`）。留空则降级为原帖直达链接。 |
 | `invite_max_uses` | `integer` | `15` | 动态创建的专属邀请链接最大使用次数（防滥发）。若站点自身限制更严格，会自动取较小值。 |
 | `invite_expire_days` | `integer` | `30` | 动态创建的专属邀请链接有效天数。 |
@@ -93,7 +100,7 @@ discourse-share-poster/
 
 > 截图占位：安装后可在下方替换为真实海报与弹窗截图。
 >
-> - `[ ]` 帖子底部操作栏「生成海报」按钮位置预览
+> - `[ ]` 话题底部 `[分享]` 旁与帖子操作栏「分享到微信」双入口预览
 > - `[ ]` 海报预览弹窗（含专属邀请直达码 & 邀请人水印）
 > - `[ ]` 微信长按扫码落地原帖流程截图
 

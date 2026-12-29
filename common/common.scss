@@ -4,6 +4,34 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35em;
+
+  .d-icon {
+    color: #07c160;
+  }
+
+  &:hover,
+  &:focus-visible {
+    .d-icon {
+      color: #06ad56;
+    }
+  }
+}
+
+.share-poster-topic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+
+  .d-icon {
+    color: #07c160;
+  }
+
+  &:hover,
+  &:focus-visible {
+    .d-icon {
+      color: #06ad56;
+    }
+  }
 }
 
 .share-poster-modal {
